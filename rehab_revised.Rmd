@@ -1,0 +1,656 @@
+---
+title: Provider response to discontinuous tariffs - Evidence from Dutch rehabilitation care
+author:
+  - name: Katalin Gaspar
+    email: k.gaspar@vu.nl
+    affiliation: Vrije Universiteit, Amsterdam
+    footnote: 1
+  - name: Xander Koolman
+    email: x.koolman@vu.nl
+    affiliation: Vrije Universiteit, Amsterdam
+    footnote: 2
+address:
+  - code: Some Institute of Technology
+    address: Department, Street, City, State, Zip
+footnote:
+  - code: 1
+    text: "Corresponding Author"
+  - code: 2
+    text: "Equal contribution"
+abstract: |
+  This is the abstract.
+
+  It consists of two paragraphs.
+
+journal: "An awesome journal"
+date: "`r Sys.Date()`"
+#bibliography: mybibfile.bib
+#linenumbers: true
+#numbersections: true
+csl: elsevier-harvard.csl
+output: rticles::elsevier_article
+---
+
+# Keywords
+Provider payment; Provider incentive; Policy evaluation; Regulated competition; The Netherlands
+
+# JEL classification =
+I11; I13; I18
+
+
+```{r setup, include=FALSE}
+rm(list=ls()[! ls() %in% c()])
+
+```
+
+```{r lib, include=FALSE}
+library(dplyr)
+library(tidyr)
+library(stargazer)
+library(gridExtra)
+library(ggplot2)
+library(margins)
+library(grid)
+library(kableExtra)
+library(mfx)
+library(purrr)
+```
+
+```{r grid, include=FALSE}
+
+conditions <- c("1. Brain disorder", "2. Organ disorder", "3. Musculoskeletal system disorder", "4. Nervous system disorder", "5. Amputation", "6. Chronic Pain and mental disorders", "7. Paraplegia", "8. Short Rehabilitation")
+ptypes <- c("GH+UMC", "ITC", "RC", "Other")
+groups  <- c(1, 2, 3, 4, 5, 6, 7, 8)      # group
+cut1    <- c(51, 73, 59, 68, 71, 49, 56, 3)   # first cutoff point
+#cut2    <- c(162, 233, 129, 184, 270, 131, 164, 9)   # second cutoff point
+
+grid <- data.frame(conditions=conditions, groups=as.factor(groups), cut1=cut1)
+
+bin = 0.05
+
+```
+
+```{r data, include=FALSE}
+
+rehab <- read.csv("C:/Users/akn253/Documents/CZ Data/CZ_Rehab/CZ_rehab_upcoding_2.csv")
+rehab$whr <-  floor(rehab$tot_weight_min/60)
+
+rehab <- rehab[!is.na(rehab$p_claim_rk) & rehab$year>2014 & rehab$groups!=0 & rehab$contract==1, c("p_claim_rk", "ptype", "groups", "p_provider", "p_member_rk", "whr", "female", "dkg_som", "ses", "age", "year", "prod3", "contract", "dkgcat", "termination_cd", "cat_npm2", "agecat")]
+
+rehab <- merge(rehab, grid,by="groups") # calculate relative hrs: 
+  
+```
+
+```{r bootstrap data, include=FALSE}
+table_npm_boot <- readRDS("C:/Users/akn253/Documents/CZ Data/CZ_rehab_probit/submission 2/table_npm_boot.RData")
+table_sex_boot <- readRDS("C:/Users/akn253/Documents/CZ Data/CZ_rehab_probit/submission 2/table_sex_boot.RData")
+
+```
+
+```{r graph_data, include=FALSE}
+
+  dat <- rehab[rehab$groups!= 8,]
+  bin=0.05
+  dat$rwhr <- round((dat$whr - dat$cut1)/dat$cut1/bin)*bin
+  
+  dat$age2 <- cut(dat$age, breaks = c(0, 65, max(dat$age)))
+  dat$dkg2 <- cut(dat$dkg_som, 2, labels = 1:2)
+  dat$ses2 <- cut(dat$ses, 2, labels = 1:2)
+  dat$npm2 <- ifelse(dat$cat_npm2==-1, NA, ifelse(dat$cat_npm2==0, 1, 0))    
+  
+```
+
+```{r probit_data, include=FALSE}
+  probit <- dat[rep(seq_len(nrow(dat)), dat$whr), ]
+  probit <- probit %>% group_by(p_claim_rk) %>% mutate(time = row_number(), rtime = (row_number() - cut1)) 
+
+  probit$time <- ceiling((probit$time/probit$cut1)/bin)*bin 
+  probit$rtime <-ceiling((probit$rtime/probit$cut1)/bin)*bin
+
+  probit$time2 <- probit$time^2  
+  probit <- probit %>% group_by(p_claim_rk) %>% mutate(closed=time==max(time))
+  probit$t_at <- ifelse(probit$rtime == 0, 1,0)
+  probit$t_before <- ifelse(probit$rtime == -bin, 1,0)
+```
+
+# Introduction
+
+# Overview of rehabitilation care in the Netherlands
+
+## Institutional background
+
+# Data
+## Claims data
+## Treatment duration and weighting
+## Provider types
+## Financial position of the provider
+
+# Methods
+
+## Analysis I - Evidence of manipulation
+
+## Analysis II - Estimating the effect of providers financial position
+
+# Results
+
+## Descriptive statistics
+
+```{r desc1, include=FALSE}
+desc <- rehab[, c("ptype", "groups", "p_provider", "p_member_rk")]
+desc <- desc %>% group_by(ptype, groups) %>% 
+  summarize('No. of claims' = n(), 'No. of providers' = n_distinct(p_provider), 'No. of patients'= n_distinct(p_member_rk)) %>%     pivot_longer('No. of claims':'No. of patients') %>%
+pivot_wider(names_from = ptype, values_from = value)  
+
+desc$groups <- NULL 
+names(desc)[names(desc) == c("name", "0", "1", "2", "3")] <- c("", "GH + UMCs", "ITCs", "RCs", "Other")
+```
+
+```{r table_desc1, echo=FALSE, warning=FALSE}
+
+# still need to add total column!
+kable(desc, booktabs = TRUE, longtable = TRUE,
+      caption = "Descriptive statistics") %>%
+  kable_styling(
+    latex_options = c("striped", "scale_down"),
+    font_size = 6,
+    position = "center") %>%
+  group_rows("1. Brain disorder", 1, 3) %>%
+  group_rows( "2. Organ disorder", 4, 6) %>%
+  group_rows( "3. Musculoskeletal system disorder", 7, 9) %>%
+  group_rows( "4. Nervous system disorder", 10, 12) %>% 
+  group_rows( "5. Amputation", 13, 15) %>%
+  group_rows( "6. Chronic Pain and mental disorders", 16, 18) %>% 
+  group_rows( "7. Paraplegia", 19, 21) %>% 
+  group_rows( "8. Short Rehabilitation", 22, 24)
+
+```
+
+```{r desc2, include=FALSE}
+
+desc <- rehab[, c("ptype", "conditions", "female", "dkg_som", "age", "ses" )]
+desc <- desc %>% group_by(ptype, conditions) %>% 
+  summarize(Age = mean(age, na.rm = T),
+            Age_sd = sd(age, na.rm = T),
+            DKG = mean(dkg_som, na.rm = T), 
+            DKG_sd = sd(dkg_som, na.rm = T)) 
+
+# round
+desc[, 3:6] <- round(desc[, 3:6], 2)
+
+# brackets
+sd <- grep("_sd", names(desc))
+desc[sd] <- lapply(desc[sd], function(colVals){
+  paste0("(", colVals, ")")
+})
+
+#desc <- rbind(desc$)
+desc <- desc %>% 
+  pivot_longer(Age:DKG_sd) %>%
+  pivot_wider(names_from = ptypes, values_from = value)  
+
+desc$groups <- NULL 
+#names(desc)[names(desc) == c("name", "0", "1", "2", "3")] <- c("", "GH + UMCs", "ITCs", "RCs", "Other")
+```
+
+```{r table_desc2, echo=FALSE, warning=FALSE}
+# still need to add total column!
+kable(desc, booktabs = TRUE, longtable = TRUE, digits = 3,
+      caption = "Descriptive statistics") %>%
+  kable_styling(
+    latex_options = c("striped", "scale_down"),
+    font_size = 6,
+    position = "center") %>%
+  group_rows("1. Brain disorder", 1, 4) %>%
+  group_rows( "2. Organ disorder", 5, 8) %>%
+  group_rows( "3. Musculoskeletal system disorder", 9, 12) %>%
+  group_rows( "4. Nervous system disorder", 13, 16) %>% 
+  group_rows( "5. Amputation", 17, 20) %>%
+  group_rows( "6. Chronic Pain and mental disorders", 21, 24) %>% 
+  group_rows( "7. Paraplegia", 25, 28) %>% 
+  group_rows( "8. Short Rehabilitation", 29, 32)
+
+```
+
+```{r fig1_centered, echo=FALSE, warning=FALSE}
+
+  ggplot(dat, aes(x = rwhr, fill=names)) +
+    theme_bw() +
+    geom_histogram(color='black', fill="red", size=0.5, binwidth = bin ) +
+    ggtitle(ptypes) +
+    theme(plot.title = element_text(hjust = 0, size=8)) +
+    labs(y="freq.", x = "Normalized index of treatment hours")+
+    theme(text = element_text(size = 8, hjust=0.5)) +
+    facet_wrap(~ ptype, scales="free")+
+  
+  # centered 1st threshold:
+   geom_vline(xintercept = 0, linetype = "dashed", color="gray", size=1)
+
+```
+
+
+## Analysis I. 
+
+# Table x. Probit regression - Marginal Effects
+```{r reg_output, echo=FALSE, warning=FALSE}
+
+for (i in 1:4) {
+
+    k<-i-1
+  
+    probit_k <- probit[probit$ptype==k , ]
+    
+    me <- probitmfx(closed ~ time + time2  + t_before + t_at, data=probit_k)
+  
+    assign(paste0("me_fit", i), me$fit)
+    assign(paste0("me_coef", i), me$mfxest[,1])
+    assign(paste0("me_se", i), me$mfxest[, 2])
+ }
+
+me_fit = list(me_fit1, me_fit2, me_fit3, me_fit4)
+me_coef = list(me_coef1, me_coef2, me_coef3, me_coef4)
+me_se = list(me_se1, me_se2, me_se3, me_se4)
+
+stargazer(me_fit, coef = me_coef, se=me_se, type='text', column.labels = ptypes, omit = "Constant")
+
+```
+
+```{r mfx, include=FALSE}
+mat <- matrix(0, 4, 5)
+
+for (i in 1:4) { 
+  
+    k<-i-1
+    mat[i,1] <- k
+    
+    probit_k <- probit[probit$ptype==k, ]
+    
+    m <- glm(closed ~ time + time2 + t_before +  t_at, family=binomial(link="probit"), data=probit_k, y=F, model=F)
+      
+    pr <- probit_k
+    pred <- predict(m, newdata=probit_k, type="response", se.fit=T)
+    pr <- cbind(pr, fit=pred$fit, se=pred$se.fit)
+
+    fit <- aggregate(pr$fit, by=list(pr$t_at), mean)
+    se  <- aggregate(pr$se, by=list(pr$t_at), mean)
+    
+    # save fit
+    mat[i, 2] <-fit[2,2]
+    # save se
+    mat[i, 3] <-se[2,2]
+  
+    # collapse:
+    fit <- aggregate(pr$fit, by=list(pr$t_before), mean)
+    se  <- aggregate(pr$se, by=list(pr$t_before), mean)
+    # save fit
+    mat[i, 4] <-fit[2,2]
+    # save se
+    mat[i, 5] <-se[2,2]
+}
+
+mat <- data.frame(mat)
+
+# hazard rate:
+mat$Hazard_rate <- as.numeric(mat[ ,2])/as.numeric(mat[ ,4]) 
+
+# round
+mat <- round(mat, 3)
+
+# brackets
+  mat[ , 3] <- paste0("(", mat[ ,3], ")" ) 
+  mat[ , 5] <- paste0("(", mat[ ,5], ")" ) 
+
+colnames(mat) <- c(" ", "t_at", "se_at", "t_before", "se_before", "hazard-rate")
+
+mat <- cbind(" " = c("GH + UMCs", "ITCs", "RCs", "Other"), mat[,-1])
+
+```
+
+# Table x. Hazard-ratio - Ratio of Hazard Ratio
+```{r table_mfx, echo=FALSE, warning=FALSE}
+
+kable(mat, booktabs = TRUE, longtable = TRUE,
+      caption = "Analysis I - Marginal Effects") %>%
+  kable_styling(
+    latex_options = c("striped", "scale_down"),
+    font_size = 6,
+    position = "center") 
+```
+
+# Table x. Hazard-ratio - Ratio of Hazard Ratio - Financial Distress
+```{r npm, include=FALSE}
+table_npm <- list()
+
+for (i in 1:3) { 
+  
+  k<-i-1
+  
+  mat <- matrix(0, 2, 5)  
+  
+  for (j in 1:2) { # for patient chars
+  
+  s = j-1
+  
+  # matrix:
+  mat[j,1] <- j
+    
+    probit_k <- probit[probit$ptype==k & probit$npm2==s, ]
+
+    m <- glm(closed ~ time + time2 + t_before + t_at, family=binomial(link="probit"), data=probit_k, y=F, model=F)
+      
+    # make prediction:
+    pr <- probit_k
+    pred <- predict(m, newdata=probit_k, type="response", se.fit=T)
+    pr <- cbind(pr, fit=pred$fit, se=pred$se.fit)
+
+    # collapse:
+    fit <- aggregate(pr$fit, by=list(pr$t_at), mean)
+    se  <- aggregate(pr$se, by=list(pr$t_at), mean)
+    
+    # save fit
+    mat[j, 2] <-fit[2,2]
+    # save se
+    mat[j, 3] <-se[2,2]
+  
+    # collapse:
+    fit <- aggregate(pr$fit, by=list(pr$t_before), mean)
+    se  <- aggregate(pr$se, by=list(pr$t_before), mean)
+    # save fit
+    mat[j, 4] <-fit[2,2]
+    # save se
+    mat[j, 5] <-se[2,2]
+  }
+ 
+mat <- data.frame(mat)
+
+# hazard rate:
+mat$hazard_rate <- as.numeric(mat[ ,2])/as.numeric(mat[ ,4]) 
+mat$r_h_r <- as.numeric(mat[1, 6])/as.numeric(mat[2, 6]) 
+
+# round
+mat <- round(mat, 3)
+
+# brackets
+  mat[ , 3] <- paste0("(", mat[ ,3], ")" ) 
+  mat[ , 5] <- paste0("(", mat[ ,5], ")" ) 
+
+# row names:
+mat$X1 <- NULL
+mat <- cbind(" " = c("Positive NPM", "Negative NPM"), mat)
+
+table_npm[[i]] <- mat 
+
+}
+
+table <- list()
+
+# merge in p-values:
+table <- purrr::map2(table_npm, table_npm_boot, cbind)
+
+# column names
+colnames <- c("group", "t_at", "se_at", "t_before", "se_before", "hazard-rate", "r_h_r", "pval_hr", "pval_rhr")
+table <- lapply(table, setNames, colnames)
+
+# cbind all elements of the list:
+table <- Reduce(rbind, table)
+
+# asterisks:
+table$pval_hr2 <- cut(table$pval_hr, breaks = c(0,0.001,0.01,0.05,0.1,1), include.lowest = T, labels = c("***", "**", "*", ".", ""))
+
+# asterisks:
+table$pval_rhr2 <- cut(table$pval_rhr, breaks = c(0,0.001,0.01,0.05,0.1,1), include.lowest = T, labels = c("***", "**", "*", ".", ""))
+
+table <- table[ c("group", "t_at", "se_at", "t_before", "se_before", "hazard-rate", "pval_hr2", "r_h_r", "pval_rhr2")]
+
+```
+
+```{r table_npm, echo=FALSE, warning=FALSE}
+
+kable(table, booktabs = TRUE, longtable = TRUE,
+      caption = "Table Financial Distress") %>%
+  kable_styling(
+    latex_options = c("striped", "scale_down"),
+    font_size = 6,
+    position = "center")  %>%
+  group_rows("1. GH+UMC", 1, 2) %>%
+  group_rows( "2. ITC", 3, 4) %>%
+  group_rows( "3. RC", 5, 6) 
+```
+
+# Table x. Hazard-ratio - Ratio of Hazard Ratio - Age
+```{r age, include=FALSE}
+
+table_age <- list()
+
+for (i in 1:4) { 
+  
+  k<-i-1
+  
+  mat <- matrix(0, 2, 5)  
+  
+  for (j in 1:2) { # for patient chars
+  
+  s = j-1
+  
+  # matrix:
+  mat[j,1] <- j
+    
+    probit_k <- probit[probit$ptype==k & probit$age2==j, ]
+
+    m <- glm(closed ~ time + time2 + t_before + t_at, family=binomial(link="probit"), data=probit_k, y=F, model=F)
+      
+    # make prediction:
+    pr <- probit_k
+    pred <- predict(m, newdata=probit_k, type="response", se.fit=T)
+    pr <- cbind(pr, fit=pred$fit, se=pred$se.fit)
+
+    # collapse:
+    fit <- aggregate(pr$fit, by=list(pr$t_at), mean)
+    se  <- aggregate(pr$se, by=list(pr$t_at), mean)
+    
+    # save fit
+    mat[j, 2] <-fit[2,2]
+    # save se
+    mat[j, 3] <-se[2,2]
+  
+    # collapse:
+    fit <- aggregate(pr$fit, by=list(pr$t_before), mean)
+    se  <- aggregate(pr$se, by=list(pr$t_before), mean)
+    # save fit
+    mat[j, 4] <-fit[2,2]
+    # save se
+    mat[j, 5] <-se[2,2]
+  }
+ 
+mat <- data.frame(mat)
+
+# hazard rate:
+mat$hazard_rate <- as.numeric(mat[ ,2])/as.numeric(mat[ ,4]) 
+mat$r_h_r <- as.numeric(mat[1, 6])/as.numeric(mat[2, 6]) 
+
+# round
+mat <- round(mat, 3)
+
+# brackets
+  mat[ , 3] <- paste0("(", mat[ ,3], ")" ) 
+  mat[ , 5] <- paste0("(", mat[ ,5], ")" ) 
+
+# row names:
+mat$X1 <- NULL
+mat <- cbind(" " = c("<50 years", ">=50 years"), mat)
+
+table_age[[i]] <- mat 
+
+}
+
+table <- list()
+
+# merge in p-values:
+table <- purrr::map2(table_age, table_sex_boot, cbind)
+
+# column names
+colnames <- c("group", "t_at", "se_at", "t_before", "se_before", "hazard-rate", "r_h_r", "pval_hr", "pval_rhr")
+table <- lapply(table, setNames, colnames)
+
+# cbind all elements of the list:
+table <- Reduce(rbind, table)
+
+# asterisks:
+table$pval_hr2 <- cut(table$pval_hr, breaks = c(0,0.001,0.01,0.05,0.1,1), include.lowest = T, labels = c("***", "**", "*", ".", ""))
+
+# asterisks:
+table$pval_rhr2 <- cut(table$pval_rhr, breaks = c(0,0.001,0.01,0.05,0.1,1), include.lowest = T, labels = c("***", "**", "*", ".", ""))
+
+table <- table[ c("group", "t_at", "se_at", "t_before", "se_before", "hazard-rate", "pval_hr2", "r_h_r", "pval_rhr2")]
+
+```
+
+```{r table_age, echo=FALSE, warning=FALSE}
+
+kable(table, booktabs = TRUE, longtable = TRUE,
+      caption = "Table Financial Distress") %>%
+  kable_styling(
+    latex_options = c("striped", "scale_down"),
+    font_size = 6,
+    position = "center")  %>%
+  group_rows("1. GH+UMC", 1, 2) %>%
+  group_rows( "2. ITC", 3, 4) %>%
+  group_rows( "3. RC", 5, 6) 
+```
+
+# Table x. Hazard-ratio - Ratio of Hazard Ratio - DKG
+```{r dkg, include=FALSE}
+table_dkg <- list()
+
+for (i in 1:4) { 
+  
+  k<-i-1
+  
+  mat <- matrix(0, 2, 5)  
+  
+  for (j in 1:2) { # for patient chars
+  
+  # matrix:
+  mat[j,1] <- j
+    
+    probit_k <- probit[probit$ptype==k & probit$dkg2==j, ]
+
+    m <- glm(closed ~ time + time2 + t_before + t_at, family=binomial(link="probit"), data=probit_k, y=F, model=F)
+      
+    # make prediction:
+    pr <- probit_k
+    pred <- predict(m, newdata=probit_k, type="response", se.fit=T)
+    pr <- cbind(pr, fit=pred$fit, se=pred$se.fit)
+
+    # collapse:
+    fit <- aggregate(pr$fit, by=list(pr$t_at), mean)
+    se  <- aggregate(pr$se, by=list(pr$t_at), mean)
+    
+    # save fit
+    mat[j, 2] <-fit[2,2]
+    # save se
+    mat[j, 3] <-se[2,2]
+  
+    # collapse:
+    fit <- aggregate(pr$fit, by=list(pr$t_before), mean)
+    se  <- aggregate(pr$se, by=list(pr$t_before), mean)
+    # save fit
+    mat[j, 4] <-fit[2,2]
+    # save se
+    mat[j, 5] <-se[2,2]
+  }
+ 
+mat <- data.frame(mat)
+
+# hazard rate:
+mat$hazard_rate <- as.numeric(mat[ ,2])/as.numeric(mat[ ,4]) 
+mat$r_h_r <- as.numeric(mat[1, 6])/as.numeric(mat[2, 6]) 
+
+# round
+mat <- round(mat, 3)
+
+# brackets
+  mat[ , 3] <- paste0("(", mat[ ,3], ")" ) 
+  mat[ , 5] <- paste0("(", mat[ ,5], ")" ) 
+
+# row names:
+mat$X1 <- NULL
+mat <- cbind(" " = c("Low cost", "High cost"), mat)
+
+table_dkg[[i]] <- mat 
+
+}
+
+table <- list()
+
+# merge in p-values:
+table <- purrr::map2(table_dkg, table_sex_boot, cbind)
+
+# column names
+colnames <- c("group", "t_at", "se_at", "t_before", "se_before", "hazard-rate", "r_h_r", "pval_hr", "pval_rhr")
+table <- lapply(table, setNames, colnames)
+
+# cbind all elements of the list:
+table <- Reduce(rbind, table)
+
+# asterisks:
+table$pval_hr2 <- cut(table$pval_hr, breaks = c(0,0.001,0.01,0.05,0.1,1), include.lowest = T, labels = c("***", "**", "*", ".", ""))
+
+# asterisks:
+table$pval_rhr2 <- cut(table$pval_rhr, breaks = c(0,0.001,0.01,0.05,0.1,1), include.lowest = T, labels = c("***", "**", "*", ".", ""))
+
+table <- table[ c("group", "t_at", "se_at", "t_before", "se_before", "hazard-rate", "pval_hr2", "r_h_r", "pval_rhr2")]
+
+```
+
+```{r table_dkg, echo=FALSE, warning=FALSE}
+
+kable(table, booktabs = TRUE, longtable = TRUE,
+      caption = "Table Financial Distress") %>%
+  kable_styling(
+    latex_options = c("striped", "scale_down"),
+    font_size = 6,
+    position = "center")  %>%
+  group_rows("1. GH+UMC", 1, 2) %>%
+  group_rows( "2. ITC", 3, 4) %>%
+  group_rows( "3. RC", 5, 6) 
+```
+
+## Analysis II.
+
+
+
+## Appendix
+
+#  Appendix Tabel x. Probit regression
+```{r reg_output, echo=FALSE, warning=FALSE}
+
+# Model 
+for (i in 1:4) {  # for ptype=
+
+    k<-i-1
+  
+    # provider type:
+    probit_k <- probit[probit$ptype==k , ]
+    
+    #m <- glm(closed ~ time + time2 + t_before + + t_at, family=binomial(link="probit"), data=probit_k, y=F, model=F)
+    #assign(paste0("m", i), m)
+    
+    me <- probitmfx(closed ~ time + time2  + t_before + t_at, data=probit_k)
+  
+    #assign(paste0("m", i), m)
+    
+    assign(paste0("me_fit", i), me$fit)
+    assign(paste0("me_coef", i), me$mfxest[,1])
+    assign(paste0("me_se", i), me$mfxest[, 2])
+ }
+
+# models:
+#stargazer(m1, m2, m3, m4,  type='text', column.labels = ptypes)
+
+me_fit = list(me_fit1, me_fit2, me_fit3, me_fit4)
+me_coef = list(me_coef1, me_coef2, me_coef3, me_coef4)
+me_se = list(me_se1, me_se2, me_se3, me_se4)
+
+stargazer(me_fit, coef = me_coef, se=me_se, type='text', column.labels = ptypes, omit = "Constant")
+
+```
